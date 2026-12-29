@@ -24,7 +24,16 @@ int main()
         hybrid::XgPartModes startup;
         expect(!startup.selectBankMsb(9, 0) && startup.isRhythm(9),
                "without a system reset, bank zero keeps channel 10 as drums");
+        expect(startup.needsStartupDrumBank(9, 0)
+            && !startup.needsStartupDrumBank(8, 0)
+            && !startup.needsStartupDrumBank(9, 127)
+            && !startup.needsStartupDrumBank(9, 64), "only the default kit bank is translated");
+        const std::array<std::uint8_t, 9> melody {0xf0,0x43,0x10,0x4c,8,9,7,0,0xf7};
+        auto explicitVoice = startup;
+        (void)explicitVoice.observe(melody);
+        expect(!explicitVoice.needsStartupDrumBank(9, 0), "explicit part mode wins");
         startup.reset(hybrid::MidiSystemReset::xg);
+        expect(!startup.needsStartupDrumBank(9, 0), "declared XG must not be rewritten");
         const auto melodic = startup.selectBankMsb(9, 0);
         expect(melodic && !startup.isRhythm(9),
                "an explicit XG reset still permits melodic channel 10");

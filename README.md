@@ -1,5 +1,9 @@
 # Mu2026 Hybrid
 
+## Version 0.2.5
+
+Before a song sends a system reset, channel 10 keeps its drum kit when it selects bank zero. An explicit part mode or system reset takes precedence. Other channels and banks are unchanged.
+
 ## Version 0.2.4: PSR Drum-Kit Fallback
 
 Recognize the MU ROM's silent-kit placeholders as gaps when S-YXG2006LE

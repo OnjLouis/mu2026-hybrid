@@ -68,7 +68,7 @@ constexpr std::size_t vlOutputBusCount = vlSignalBusCount + 6;
 constexpr std::size_t muInputBusCount = 16;
 constexpr std::size_t renderQuantumFrames = 512;
 constexpr std::int32_t hybridUniqueId = 0x4d323648; // "M26H"
-constexpr std::int32_t hybridVendorVersion = 203;
+constexpr std::int32_t hybridVendorVersion = 205;
 constexpr char hybridEffectName[] = "Mu2026 Hybrid";
 constexpr char hybridVendorName[] = "Onj Research";
 
@@ -1356,6 +1356,13 @@ vst2::IntPtr processEvents(WrapperState& wrapper, const vst2::Events* events)
                         sendToChild = destination
                             != hybrid::MidiDestination::vl;
                     }
+                }
+                if (sendToChild && operation == 0xb0 && controller == 0
+                    && wrapper.childPartModes.needsStartupDrumBank(channel, value)
+                    && retainChildController(wrapper, channel, controller,
+                        hybrid::XgPartModes::rhythmBankMsb, midi->deltaFrames, firstChildEvent)) {
+                    firstChildEvent = false;
+                    sendToChild = false;
                 }
                 const bool sgChannel = (wrapper.sg.routeMask
                     & (std::uint32_t {1} << channel)) != 0;

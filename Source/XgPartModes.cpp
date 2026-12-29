@@ -19,6 +19,7 @@ std::optional<std::size_t> rolandGsPartIndex(std::uint8_t block) noexcept
 
 void XgPartModes::reset(MidiSystemReset system) noexcept
 {
+    receivedReset = true;
     rhythmMaps.fill(0);
     rhythmMaps[defaultRhythmPart] = 1;
     explicitPartModes.fill(false);

@@ -1,7 +1,9 @@
-# Mu2026 Hybrid 0.2.3 research prerelease
+# Mu2026 Hybrid 0.2.5 research prerelease
+
+Before a song sends a system reset, channel 10 keeps its drum kit when it selects bank zero. An explicit part mode or system reset takes precedence. Other channels and banks are unchanged.
 
 This opt-in preview adds native DX and an approximate AN engine to the existing
-32-bit Windows VST2 instrument. Stable 0.1.4 remains available and the signed
+32-bit Windows VST2 instrument. Stable 0.1.5 remains available and the signed
 updater ignores this prerelease. Test in a separate plugin folder. It retains
 the same VST identity, so choose the preview explicitly in your host.
 

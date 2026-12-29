@@ -24,7 +24,15 @@ public:
     static constexpr std::uint8_t gm2MelodicBankMsb = 121;
 
     // Reset-free GM files keep channel 10 as drums even when selecting bank 0.
-    XgPartModes() noexcept { reset(MidiSystemReset::gm1); }
+    XgPartModes() noexcept { reset(MidiSystemReset::gm1); receivedReset = false; }
+
+    // Before a song declares its mode the child runs in XG mode, while the
+    // wrapper treats bank zero on channel 10 as the GM percussion default.
+    bool needsStartupDrumBank(std::size_t part, std::uint8_t bank) const noexcept
+    {
+        return !receivedReset && part == defaultRhythmPart && bank == 0
+            && !explicitPartModes[part] && isRhythm(part);
+    }
 
     void reset(MidiSystemReset system = MidiSystemReset::xg) noexcept;
     [[nodiscard]] std::optional<XgPartModeChange> observe(
@@ -44,6 +52,7 @@ public:
 private:
     std::array<std::uint8_t, partCount> rhythmMaps {};
     std::array<bool, partCount> explicitPartModes {};
+    bool receivedReset {};
     MidiSystemReset systemMode { MidiSystemReset::xg };
 };
 
