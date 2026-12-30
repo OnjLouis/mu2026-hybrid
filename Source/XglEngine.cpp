@@ -556,8 +556,8 @@ private:
             const auto l = left[frame];
             const auto r = right[frame];
             if (insertion && insertionEffectEnabled) {
-                buses[8 * stride + frame] += l * insertionPrePanGain;
-                buses[9 * stride + frame] += r * insertionPrePanGain;
+                buses[6 * stride + frame] += l * insertionPrePanGain;
+                buses[7 * stride + frame] += r * insertionPrePanGain;
                 continue;
             }
             if (const auto insertion = insertionRouting.targetFor(

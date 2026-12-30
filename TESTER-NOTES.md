@@ -1,4 +1,12 @@
-# Mu2026 Hybrid 0.2.5 research prerelease
+# Mu2026 Hybrid 0.2.6 research prerelease
+
+Variation and insertion 1 now work independently. This removes a second layer of gated reverb on drums and keeps a guitar amp assigned to another part off the piano. PSR-2100 Rotary SP5 on insertion slots 1 to 4 now selects the MU rotary speaker and keeps the song's speed changes. This is an approximation of the PSR effect. Existing MU Celeste selections are unchanged.
+
+This Windows 32-bit VST2 preview uses the same MU engine and workers as 0.2.5. The engine includes S-MU2000 through 67c550e5 with the Hybrid adaptations at 5ed88bf. Keep your existing data and settings. The stable updater skips this preview.
+
+Try both drum arrangements, then check that the piano stays clean when the guitar comes in. The organ should still change speed. Please report any missing effects or new distortion.
+
+## Previous fix in 0.2.5
 
 Before a song sends a system reset, channel 10 keeps its drum kit when it selects bank zero. An explicit part mode or system reset takes precedence. Other channels and banks are unchanged.
 

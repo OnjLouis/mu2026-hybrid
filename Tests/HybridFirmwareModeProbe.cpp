@@ -91,6 +91,46 @@ int main(int argc, char** argv)
         setup.events[1] = reinterpret_cast<vst2::Event*>(&sysex[1]);
         effect->dispatcher(effect, vst2::processEvents, 0, 0, &setup, 0);
         effect->processReplacing(effect, nullptr, outputs.data(), 512);
+        const auto writes = reinterpret_cast<int (*)(bool)>(
+            GetProcAddress(engine, "Mu2026TestEffectWrites"));
+        type[4] = part[4] = 2;
+        type[6] = 0x40;
+        type[7] = 0x0a;
+        part[6] = 0x5b;
+        part[7] = 9;
+        effect->dispatcher(effect, vst2::processEvents, 0, 0, &setup, 0);
+        effect->processReplacing(effect, nullptr, outputs.data(), 512);
+        const bool independent = writes && writes(false) == 2 && writes(true) == 0;
+        passed &= independent;
+        std::printf("Variation reaches MU without writing insertion 1: %s\n",
+                    independent ? "PASS" : "FAIL");
+        type[4] = part[4] = 3;
+        type[5] = part[5] = 0;
+        type[6] = 0;
+        type[7] = 0x4b;
+        part[6] = 0x0c;
+        part[7] = 3;
+        effect->dispatcher(effect, vst2::processEvents, 0, 0, &setup, 0);
+        effect->processReplacing(effect, nullptr, outputs.data(), 512);
+        const auto insertionType = reinterpret_cast<int (*)()>(
+            GetProcAddress(engine, "Mu2026TestInsertionType"));
+        passed &= writes && writes(true) == 2 && insertionType && insertionType() == 0x4b00;
+        setup.numEvents = 1;
+        auto checkType = [&](unsigned char slot, unsigned char lsb, int expected) {
+            type[5] = slot;
+            type[7] = 0x42;
+            type[8] = lsb;
+            effect->dispatcher(effect, vst2::processEvents, 0, 0, &setup, 0);
+            effect->processReplacing(effect, nullptr, outputs.data(), 512);
+            return insertionType && insertionType() == expected
+                && type[7] == 0x42 && type[8] == lsb;
+        };
+        const bool rotary = checkType(0, 0x12, 0x4500) && checkType(1, 0x12, 0x4500)
+            && checkType(2, 0, 0x4200) && checkType(3, 8, 0x4208)
+            && checkType(4, 0x12, 0x4212);
+        passed &= rotary;
+        std::printf("PSR rotary translates without changing MU Celeste or host data: %s\n",
+                    rotary ? "PASS" : "FAIL");
         const bool earlierSendsRestored = sendCount() == 3
             && sendValue(91) == 30 && sendValue(93) == 0 && sendValue(94) == 40;
         passed &= earlierSendsRestored;

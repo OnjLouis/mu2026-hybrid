@@ -20,7 +20,6 @@
 #include "VlVoiceAllocator.h"
 #include "Vst2Abi.h"
 #include "XgPartModes.h"
-#include "XgVariationRouting.h"
 #include "XglEngine.h"
 
 #include <windows.h>
@@ -188,10 +187,7 @@ struct WrapperState {
     SgState sg;
     hybrid::MidiRouter router;
     hybrid::GsEffectTranslator gsEffectTranslator;
-    hybrid::XgVariationRouting variationRouting;
     hybrid::MuInsertionRouting insertionRouting;
-    hybrid::MuVariationInsertionMirror variationMirror;
-    bool insertionEffectEnabled {};
     hybrid::XgPartModes childPartModes;
     hybrid::HybridStatus status;
     std::unique_ptr<hybrid::HybridEditor> editor;
@@ -1411,10 +1407,7 @@ vst2::IntPtr processEvents(WrapperState& wrapper, const vst2::Events* events)
                         wrapper.router.reset();
                         wrapper.childPartModes.reset(systemReset);
                         wrapper.gsEffectTranslator.reset();
-                        wrapper.variationRouting.reset();
                         wrapper.insertionRouting.reset();
-                        wrapper.variationMirror.reset();
-                        wrapper.insertionEffectEnabled = false;
                         resetVlPlaybackState(wrapper);
                         wrapper.status.reset(displayReset(systemReset));
                         clearVlSetup(wrapper);
@@ -1424,9 +1417,14 @@ vst2::IntPtr processEvents(WrapperState& wrapper, const vst2::Events* events)
                             wrapper.xgl->reset(systemReset);
                     }
                     (void)wrapper.childPartModes.observe(bytes);
-                    wrapper.variationRouting.observe(bytes);
                     const auto previousInsertions = wrapper.insertionRouting;
                     wrapper.insertionRouting.observe(bytes);
+                    if (const auto rotary = hybrid::muRotaryForPsr(bytes);
+                        rotary && retainGsEffectSysex(wrapper, *rotary,
+                            sysex->deltaFrames, firstChildEvent)) {
+                        firstChildEvent = false;
+                        sendToChild = false;
+                    }
                     for (std::uint8_t channel = 0; channel < midiChannelCount; ++channel) {
                         const auto target = wrapper.insertionRouting.targetFor(channel);
                         if (!target || target == previousInsertions.targetFor(channel)
@@ -1448,24 +1446,6 @@ vst2::IntPtr processEvents(WrapperState& wrapper, const vst2::Events* events)
                             }
                         });
                     }
-                    if (bytes.size() == 10 && bytes[0] == 0xf0
-                        && bytes[1] == 0x43 && (bytes[2] & 0xf0) == 0x10
-                        && bytes[3] == 0x4c && bytes[4] == 0x02
-                        && bytes[5] == 0x01 && bytes[6] == 0x40
-                        && bytes[9] == 0xf7) {
-                        wrapper.insertionEffectEnabled = bytes[7] != 0
-                            || bytes[8] != 0;
-                    }
-                    if (const auto insertion =
-                            wrapper.variationMirror.observe(bytes)) {
-                        if (retainGsEffectSysex(
-                                wrapper,
-                                std::span(insertion->bytes.data(),
-                                          insertion->size),
-                                sysex->deltaFrames, firstChildEvent)) {
-                            firstChildEvent = false;
-                        }
-                    }
                     if (wrapper.xgl != nullptr)
                         wrapper.xgl->observeSysex(bytes,
                                                  sysex->deltaFrames);
@@ -1476,9 +1456,6 @@ vst2::IntPtr processEvents(WrapperState& wrapper, const vst2::Events* events)
                         // unrelated native effect after the XG replacement.
                         sendToChild = false;
                         if (gsEffect->type) {
-                            wrapper.insertionEffectEnabled =
-                                gsEffect->type->msb != 0
-                                || gsEffect->type->lsb != 0;
                             constexpr std::array<std::uint8_t, 9>
                                 systemVariation {
                                     0xf0, 0x43, 0x10, 0x4c, 0x02,
@@ -1495,16 +1472,6 @@ vst2::IntPtr processEvents(WrapperState& wrapper, const vst2::Events* events)
                                 if (wrapper.xgl != nullptr)
                                     wrapper.xgl->observeSysex(
                                         effectType, sysex->deltaFrames);
-                            }
-                            if (const auto insertion =
-                                    wrapper.variationMirror.observe(effectType)) {
-                                if (retainGsEffectSysex(
-                                        wrapper,
-                                        std::span(insertion->bytes.data(),
-                                                  insertion->size),
-                                        sysex->deltaFrames, firstChildEvent)) {
-                                    firstChildEvent = false;
-                                }
                             }
                             if (retainGsEffectSysex(
                                     wrapper, systemVariation,
@@ -1974,10 +1941,6 @@ std::array<float*, muInputBusCount> prepareMuInputBuses(
     if (frames < 0 || static_cast<std::size_t>(frames)
             > wrapper.vlOutputCapacityFrames)
         return inputs;
-    const bool insertion = wrapper.variationRouting.connection()
-            == hybrid::XgVariationConnection::insertion
-        && wrapper.variationRouting.assignedPart().has_value()
-        && wrapper.insertionEffectEnabled;
     if (wrapper.dx != nullptr)
         wrapper.dx->render(wrapper.dxOutputBuses.data(),
             static_cast<unsigned>(wrapper.vlOutputCapacityFrames),
@@ -1995,10 +1958,8 @@ std::array<float*, muInputBusCount> prepareMuInputBuses(
             if (renderedVl) {
                 if (bus >= 10)
                     native = vlBus(wrapper, bus - 2)[frame];
-                else if (insertion && (bus == 8 || bus == 9))
-                    native = vlBus(wrapper, bus - 2)[frame];
-                else if (bus < vlSignalBusCount
-                         && !(insertion && (bus == 6 || bus == 7)))
+                // MU processes variation on its own stereo pair in both modes.
+                else if (bus < vlSignalBusCount)
                     native = vlBus(wrapper, bus)[frame];
             }
             destination[frame] = (native * wrapper.nativeOutputGain

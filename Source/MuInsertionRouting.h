@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -9,39 +8,21 @@
 
 namespace hybrid {
 
-struct MuInsertionMessage {
-    std::array<std::uint8_t, 10> bytes {};
-    std::size_t size {};
-};
-
-inline std::optional<MuInsertionMessage> muInsertionForVariation(
+// PSR-2100 Rotary SP5 (66/18) is outside the MU Celeste table. The MU
+// rotary speaker uses the same first parameter for modulation speed.
+inline std::optional<std::array<std::uint8_t, 10>> muRotaryForPsr(
     std::span<const std::uint8_t> sysex) noexcept
 {
-    if (sysex.size() < 9 || sysex.size() > 10
-        || sysex.front() != 0xf0 || sysex.back() != 0xf7
-        || sysex[1] != 0x43 || (sysex[2] & 0xf0) != 0x10
-        || sysex[3] != 0x4c || sysex[4] != 0x02
-        || sysex[5] != 0x01)
+    constexpr std::uint8_t psrRotaryGroup = 0x42, psrRotarySp5 = 0x12;
+    constexpr std::uint8_t muRotaryGroup = 0x45;
+    if (sysex.size() != 10 || sysex.front() != 0xf0 || sysex.back() != 0xf7
+        || sysex[1] != 0x43 || (sysex[2] & 0xf0) != 0x10 || sysex[3] != 0x4c
+        || sysex[4] != 3 || sysex[5] > 3 || sysex[6] != 0
+        || sysex[7] != psrRotaryGroup || sysex[8] != psrRotarySp5)
         return std::nullopt;
-
-    const auto address = sysex[6];
-    std::uint8_t destination {};
-    if (address == 0x5b && sysex.size() == 9)
-        destination = 0x0c;
-    else if (address >= 0x40 && address <= 0x57
-             && address + sysex.size() - 9 <= 0x57)
-        destination = address - 0x40;
-    else
-        return std::nullopt;
-
-    MuInsertionMessage result;
-    result.size = sysex.size();
-    for (std::size_t i = 0; i < sysex.size(); ++i)
-        result.bytes[i] = sysex[i];
-    result.bytes[4] = 0x03;
-    result.bytes[5] = 0x00;
-    result.bytes[6] = destination;
-    return result;
+    return std::array<std::uint8_t, 10> {
+        0xf0, 0x43, sysex[2], 0x4c, 3, sysex[5], 0, muRotaryGroup, 0, 0xf7
+    };
 }
 
 class MuInsertionRouting {
@@ -96,29 +77,6 @@ private:
         std::optional<std::uint8_t> part;
     };
     std::array<Assignment, 3> assignments {};
-};
-
-// Legacy XG insertion variation uses MU insertion 1 as a bridge, but an
-// explicitly configured MU insertion must remain independent of variation.
-class MuVariationInsertionMirror {
-public:
-    void reset() noexcept { nativeInsertionOne = false; }
-
-    std::optional<MuInsertionMessage> observe(
-        std::span<const std::uint8_t> sysex) noexcept
-    {
-        if (sysex.size() >= 9 && sysex.front() == 0xf0
-            && sysex.back() == 0xf7 && sysex[1] == 0x43
-            && (sysex[2] & 0xf0) == 0x10 && sysex[3] == 0x4c
-            && sysex[4] == 3 && sysex[5] == 0
-            && std::none_of(sysex.begin()+1, sysex.end()-1,
-                [](auto b) { return b > 127; }))
-            nativeInsertionOne = true;
-        return nativeInsertionOne ? std::nullopt : muInsertionForVariation(sysex);
-    }
-
-private:
-    bool nativeInsertionOne {};
 };
 
 } // namespace hybrid

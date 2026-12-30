@@ -109,7 +109,11 @@ void routingTests() {
         engine.queueShort(0x64'45'90, 0);
         std::vector<float> buses(16 * 1024);
         engine.render(buses.data(), 1024, 1024);
-        const unsigned bus = 8 + (target - 1) * 2;
+        // The first case uses XG variation, which has a dedicated stereo bus.
+        const unsigned bus = target == 1 ? 6 : 8 + (target - 1) * 2;
+        if (target == 1)
+            require(std::all_of(buses.begin() + 8 * 1024, buses.end(),
+                [](float x) { return x == 0; }), "DX variation leaked into a native insertion");
         require(std::all_of(buses.begin(), buses.begin() + 1024, [](float x) { return x == 0; }), "Insertion double-routed to dry");
         require(std::any_of(buses.begin() + bus * 1024, buses.begin() + (bus + 1) * 1024,
             [](float x) { return std::abs(x) > 0.0001f; }), "DX insertion bus silent");

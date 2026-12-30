@@ -14,6 +14,8 @@ int lastMode = -1;
 bool rejectMode = false;
 int inputBus = -1;
 int effectSendCount = 0;
+int effectWrites[2] {};
+int lastInsertionType = -1;
 std::array<int, 128> effectSendValues {};
 
 vst2::IntPtr dispatch(vst2::AEffect* effect, std::int32_t opcode,
@@ -23,6 +25,16 @@ vst2::IntPtr dispatch(vst2::AEffect* effect, std::int32_t opcode,
         const auto* events = static_cast<const vst2::Events*>(data);
         for (int index = 0; index < events->numEvents; ++index) {
             const auto* event = events->events[index];
+            if (event && event->type == 6) {
+                const auto* msg = reinterpret_cast<const vst2::SysexEvent*>(event);
+                const auto* bytes = reinterpret_cast<const unsigned char*>(msg->sysexDump);
+                if (bytes && msg->dumpBytes >= 9 && bytes[3] == 0x4c) {
+                    if (bytes[4] == 2 && bytes[5] == 1) ++effectWrites[0];
+                    if (bytes[4] == 3 && bytes[5] == 0) ++effectWrites[1];
+                    if (bytes[4] == 3 && bytes[6] == 0 && msg->dumpBytes == 10)
+                        lastInsertionType = (bytes[7] << 8) | bytes[8];
+                }
+            }
             if (!event || event->type != 1) continue;
             const auto* midi = reinterpret_cast<const vst2::MidiEvent*>(event);
             const auto status = static_cast<unsigned char>(midi->midiData[0]);
@@ -63,6 +75,8 @@ extern "C" __declspec(dllexport) vst2::AEffect* VSTPluginMain(vst2::HostCallback
     effect.object = instance;
     lastMode = -1;
     effectSendCount = 0;
+    effectWrites[0] = effectWrites[1] = 0;
+    lastInsertionType = -1;
     effectSendValues.fill(-1);
     return &effect;
 }
@@ -89,6 +103,16 @@ extern "C" __declspec(dllexport) void Mu2026TestRejectMode(bool reject)
 extern "C" __declspec(dllexport) void Mu2026TestInputBus(int bus)
 {
     inputBus = bus;
+}
+
+extern "C" __declspec(dllexport) int Mu2026TestInsertionType()
+{
+    return lastInsertionType;
+}
+
+extern "C" __declspec(dllexport) int Mu2026TestEffectWrites(bool insertion)
+{
+    return effectWrites[insertion ? 1 : 0];
 }
 
 extern "C" __declspec(dllexport) int Mu2026TestEffectSendCount()

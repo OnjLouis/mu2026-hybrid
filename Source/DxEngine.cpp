@@ -1,6 +1,5 @@
 #include "DxEngine.h"
 #include "MidiSystemReset.h"
-#include "MuInsertionRouting.h"
 #include "VlPluginVoiceBulk.h"
 #include "XgVariationRouting.h"
 #include "synth.h"
@@ -148,10 +147,9 @@ struct DxEngine::Impl {
     std::uint64_t timeline {}, serial {};
     double step {1.0};
     XgVariationRouting variation;
-    MuVariationInsertionMirror variationMirror;
+    std::array<std::uint8_t, 2> variationType {};
     struct Insertion {
         unsigned typeMsb {}, typeLsb {}, part {127};
-        bool nativeAssignment {};
     };
     std::array<Insertion, 4> insertions {};
 
@@ -197,7 +195,7 @@ struct DxEngine::Impl {
     void reset() {
         for (auto& v : voices) v.active = false;
         channels = {};
-        variation.reset(); variationMirror.reset(); insertions = {};
+        variation.reset(); variationType = {}; insertions = {};
         renderPluginVoice = {};
     }
     void add(Event event) {
@@ -266,7 +264,7 @@ struct DxEngine::Impl {
         c.volume = voice.volume; c.bendSemitones = voice.pitchBendRange; c.bendCents = 0;
         c.reverb = voice.reverbSend; c.chorus = voice.chorusSend;
     }
-    void observeParameters(const ParameterData& p, bool translated = false) {
+    void observeParameters(const ParameterData& p) {
         if (p.model == 0x62 && p.high == 0 && p.mid == 0)
             for (unsigned i = 0; i < p.values.size(); ++i)
                 if (p.low + i == 0xe && p.values[i] <= 1) userBankBlock = p.values[i];
@@ -293,7 +291,7 @@ struct DxEngine::Impl {
                 switch (p.low + i) {
                 case 0: insertion.typeMsb = p.values[i]; break;
                 case 1: insertion.typeLsb = p.values[i]; break;
-                case 0xc: insertion.part = p.values[i]; insertion.nativeAssignment = !translated; break;
+                case 0xc: insertion.part = p.values[i]; break;
                 default: break;
                 }
             }
@@ -301,6 +299,9 @@ struct DxEngine::Impl {
         if (p.high == 2 && p.mid == 1) {
             for (unsigned i = 0; i < p.values.size() && p.low + i < 128; ++i) {
                 const auto address = p.low + i;
+                constexpr unsigned variationTypeAddress = 0x40;
+                if (address >= variationTypeAddress && address < variationTypeAddress + variationType.size())
+                    variationType[address - variationTypeAddress] = p.values[i];
                 const std::array<std::uint8_t,9> message {0xf0,0x43,0x10,0x4c,2,1,
                     static_cast<std::uint8_t>(address),p.values[i],0xf7};
                 variation.observe(message);
@@ -309,8 +310,7 @@ struct DxEngine::Impl {
     }
     std::optional<unsigned> insertionFor(unsigned channel) const {
         for (unsigned i = 0; i < insertions.size(); ++i)
-            if ((insertions[i].typeMsb || insertions[i].typeLsb) && insertions[i].part == channel
-                && (i != 0 || insertions[i].nativeAssignment || variation.isInsertionPart(channel)))
+            if ((insertions[i].typeMsb || insertions[i].typeLsb) && insertions[i].part == channel)
                 return i;
         return {};
     }
@@ -468,8 +468,6 @@ struct DxEngine::Impl {
             editVoice = candidate;
             return;
         }
-        if (const auto translated = variationMirror.observe(bytes))
-            if (const auto p = parameters({translated->bytes.data(), translated->size})) observeParameters(*p, true);
         if (const auto p = parameters(bytes)) observeParameters(*p);
     }
     float next(Voice& v, const Channel& c) {
@@ -565,6 +563,9 @@ void DxEngine::render(float* output, unsigned stride, unsigned frames) {
             };
             if (const auto insertion = impl->insertionFor(v.channel))
                 add(8 + *insertion * 2, 1.0f);
+            else if ((impl->variationType[0] || impl->variationType[1])
+                     && impl->variation.isInsertionPart(v.channel))
+                add(6, 1.0f);
             else {
                 add(0, c.dry / 127.0f);
                 if (impl->variation.connection() == XgVariationConnection::system) add(6, c.variation / 127.0f);
